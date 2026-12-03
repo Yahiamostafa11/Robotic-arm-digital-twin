@@ -1,0 +1,96 @@
+# ==========================================
+# 1. Environment & Credentials (CRITICAL SECURITY)
+# ==========================================
+# Never commit database passwords, Gemini API keys, or secret tokens
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+*.env
+
+# ==========================================
+# 2. Node.js & Backend (VS Code -> MySQL)
+# ==========================================
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+logs/
+*.log
+
+# Database dump files / local MySQL data exports
+*.sql
+*.sqlite
+
+# ==========================================
+# 3. PlatformIO (VS Code Embedded Development)
+# ==========================================
+.pio/
+.pioenvs/
+.piolibdeps/
+.clang_complete
+.gcc_flags*
+
+# ==========================================
+# 4. C/C++ Build Artifacts (STM32 & Eclipse SDK)
+# ==========================================
+Debug/
+Release/
+*.o
+*.obj
+*.elf
+*.bin
+*.hex
+*.d
+*.su
+*.map
+*.lst
+
+# Eclipse project temporary files
+.settings/
+.launch
+compile_commands.json
+
+# ==========================================
+# 5. VS Code Configuration & Cache
+# ==========================================
+.vscode/.browse.c_cpp_properties.db
+.vscode/c_cpp_properties.json
+.vscode/launch.json
+.vscode/ipch/
+*.code-workspace
+
+# ==========================================
+# 6. Operating System & Editor Junk
+# ==========================================
+.DS_Store
+.DS_Store?
+ehthumbs.db
+Icon?
+Thumbs.db
+*.swp
+*.tmp
+# ==========================================
+# 7. Arm rig / ROS 2 digital twin
+# ==========================================
+# colcon build output, IDE caches (over 1 GB of IntelliSense DB) and the packed workspace zip
+arduinobot_ws.zip
+arduinobot_ws/**/build/
+arduinobot_ws/**/install/
+arduinobot_ws/**/log/
+arduinobot_ws/**/.vscode/
+
+# Built dashboard - regenerate with `npm run dashboard:build`
+dashboard/dist/
+
+# Real Wi-Fi credentials for the arm gateway - copy config.example.h to config.h
+esp32_firmware/arm_gateway/config.h
+
+# Schema migrations are source, not DB dumps (the *.sql rule above targets dumps)
+!migrations/*.sql
+
+# Python bytecode
+__pycache__/
+*.pyc

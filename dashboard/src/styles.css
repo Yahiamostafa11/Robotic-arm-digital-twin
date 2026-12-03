@@ -1,0 +1,453 @@
+/* ==========================================================================
+   Design tokens
+   [YAHIA] Colours are not chosen by eye. The categorical series hues and the
+   status palette below are a colour-blind-validated set: adjacent series pairs
+   clear a CVD separation threshold in both light and dark mode, and every
+   status colour is paired with a text label and an icon so colour never
+   carries meaning on its own.
+
+   That matters more than usual here. This dashboard's entire job is to say
+   "good" or "bad" at a glance, and roughly 8% of men have some form of red-
+   green colour vision deficiency - a red/green-only status indicator is
+   unreadable to a meaningful share of any exam panel or plant floor.
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  --surface-1:  #fcfcfb;   /* card / chart surface */
+  --surface-0:  #f9f9f7;   /* page plane */
+  --surface-2:  #f2f2ee;   /* inset wells */
+
+  --text-primary:   #0b0b0b;
+  --text-secondary: #52514e;
+  --text-muted:     #898781;
+
+  --grid:     #e1e0d9;
+  --axis:     #c3c2b7;
+  --border:   rgba(11, 11, 11, 0.10);
+
+  /* Categorical series slots, in fixed order. Never cycled, never reassigned
+     by rank - slot 1 is always overall RMS, slot 2 is always peak. */
+  --series-1: #2a78d6;   /* blue    - overall RMS   */
+  --series-2: #eb6834;   /* orange  - peak          */
+  --series-3: #1baf7a;   /* aqua    - crest factor  */
+
+  /* Status palette. Fixed, never themed, deliberately distinct from the
+     series hues so a status colour can never impersonate a data series. */
+  --status-good:     #0ca30c;
+  --status-warning:  #fab219;
+  --status-serious:  #ec835a;
+  --status-critical: #d03b3b;
+  --status-unknown:  #898781;
+
+  --radius: 10px;
+  --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --surface-1:  #1a1a19;
+    --surface-0:  #0d0d0d;
+    --surface-2:  #232322;
+    --text-primary:   #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted:     #898781;
+    --grid:   #2c2c2a;
+    --axis:   #383835;
+    --border: rgba(255, 255, 255, 0.10);
+    --series-1: #3987e5;
+    --series-2: #d95926;
+    --series-3: #199e70;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-1:  #1a1a19;
+  --surface-0:  #0d0d0d;
+  --surface-2:  #232322;
+  --text-primary:   #ffffff;
+  --text-secondary: #c3c2b7;
+  --text-muted:     #898781;
+  --grid:   #2c2c2a;
+  --axis:   #383835;
+  --border: rgba(255, 255, 255, 0.10);
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: var(--font);
+  background: var(--surface-0);
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* --------------------------------------------------------------------- */
+.app { max-width: 1400px; margin: 0 auto; padding: 20px 20px 60px; }
+
+.topbar {
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding: 14px 0 18px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 20px;
+}
+.topbar h1 {
+  font-size: 17px; font-weight: 600; margin: 0; letter-spacing: -0.01em;
+}
+.topbar .sub { color: var(--text-muted); font-size: 12.5px; margin-top: 1px; }
+.topbar .spacer { flex: 1; }
+
+.link-conn {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 12.5px; color: var(--text-secondary);
+  padding: 5px 10px; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.dot.live      { background: var(--status-good); }
+.dot.connecting{ background: var(--status-warning); }
+.dot.down      { background: var(--status-critical); }
+
+select, button {
+  font-family: inherit; font-size: 13px;
+  padding: 7px 11px; border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-1); color: var(--text-primary);
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--surface-2); }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+button.primary {
+  background: var(--series-1); border-color: transparent; color: #fff; font-weight: 500;
+}
+button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--series-1); }
+
+/* --------------------------------------------------------------------- */
+/* align-items: start stops a short card (the crest chart) being stretched to
+   match a tall neighbour (the AI panel) and left with dead space inside it. */
+.grid { display: grid; gap: 16px; align-items: start; }
+.grid.cols-2 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 980px) {
+  .grid.cols-2, .grid.cols-3 { grid-template-columns: 1fr; }
+}
+
+.card {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  min-width: 0;
+}
+.card h2 {
+  font-size: 12px; font-weight: 600; letter-spacing: 0.04em;
+  text-transform: uppercase; color: var(--text-muted);
+  margin: 0 0 4px;
+}
+.card .hint { font-size: 12px; color: var(--text-muted); margin: 0 0 14px; }
+
+/* --------------------------------------------------------------------- */
+/* Status hero. Icon + word + colour: three redundant channels, so the state
+   is legible without colour vision, without the legend, and in greyscale. */
+.hero { display: flex; align-items: flex-start; gap: 18px; flex-wrap: wrap; }
+
+.badge {
+  display: inline-flex; align-items: center; gap: 9px;
+  padding: 9px 15px; border-radius: 999px;
+  font-weight: 650; font-size: 14px; letter-spacing: 0.02em;
+  border: 1.5px solid currentColor;
+}
+.badge svg { flex: none; }
+.badge.NORMAL   { color: var(--status-good); }
+.badge.WARNING  { color: var(--status-warning); }
+.badge.CRITICAL { color: var(--status-critical); }
+.badge.UNKNOWN, .badge.OFFLINE { color: var(--status-unknown); }
+
+.hero-figure {
+  font-size: 46px; font-weight: 300; letter-spacing: -0.03em;
+  line-height: 1; margin: 4px 0 2px;
+}
+.hero-figure .unit {
+  font-size: 17px; font-weight: 400; color: var(--text-muted); margin-left: 6px;
+}
+.hero-label { font-size: 12px; color: var(--text-muted); }
+.hero-reason {
+  font-size: 13px; color: var(--text-secondary);
+  margin-top: 10px; max-width: 60ch;
+}
+
+.pending-note {
+  margin-top: 8px; font-size: 12px; color: var(--text-muted);
+  display: flex; align-items: center; gap: 6px;
+}
+
+/* --------------------------------------------------------------------- */
+.stat-row { display: flex; gap: 26px; flex-wrap: wrap; }
+.stat { min-width: 92px; }
+.stat .k {
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.stat .v {
+  font-size: 20px; font-weight: 450; font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+.stat .v.muted { color: var(--text-muted); font-size: 15px; font-weight: 400; }
+
+/* --------------------------------------------------------------------- */
+table.prov { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.prov th {
+  text-align: left; font-weight: 600; font-size: 11px; letter-spacing: 0.04em;
+  text-transform: uppercase; color: var(--text-muted);
+  padding: 0 8px 8px 0; border-bottom: 1px solid var(--border);
+}
+table.prov td {
+  padding: 8px 8px 8px 0; border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+table.prov tr:last-child td { border-bottom: none; }
+table.prov td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.tag {
+  display: inline-block; font-size: 11px; font-weight: 600;
+  padding: 2px 7px; border-radius: 5px; letter-spacing: 0.02em;
+  border: 1px solid currentColor;
+}
+.tag.measured  { color: var(--status-good); }
+.tag.derived   { color: var(--series-1); }
+.tag.notfitted { color: var(--text-muted); }
+.tag.sim       { color: var(--status-warning); }
+
+/* --------------------------------------------------------------------- */
+.banner {
+  display: flex; gap: 10px; align-items: flex-start;
+  padding: 10px 13px; border-radius: 8px; font-size: 13px;
+  border: 1px solid currentColor; margin-bottom: 16px;
+}
+.banner .body { color: var(--text-secondary); }
+.banner.warn { color: var(--status-warning); }
+.banner.info { color: var(--series-1); }
+.banner.crit { color: var(--status-critical); }
+.banner strong { color: var(--text-primary); }
+
+/* --------------------------------------------------------------------- */
+.diagnosis { font-size: 13.5px; }
+.diagnosis .meta {
+  display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+  font-size: 11.5px; color: var(--text-muted); margin-bottom: 12px;
+}
+.diagnosis h3 {
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--text-muted); margin: 14px 0 5px; font-weight: 600;
+}
+.diagnosis p { margin: 0; color: var(--text-secondary); }
+.diagnosis ol { margin: 0; padding-left: 18px; color: var(--text-secondary); }
+.diagnosis li { margin-bottom: 4px; }
+
+.empty {
+  color: var(--text-muted); font-size: 13px;
+  padding: 24px 0; text-align: center;
+}
+
+/* --------------------------------------------------------------------- */
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; margin-bottom: 10px; }
+.legend .item { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); }
+.legend .swatch { width: 14px; height: 2px; border-radius: 1px; flex: none; }
+.legend .swatch.dash {
+  height: 0; border-top: 2px dashed currentColor; background: none;
+}
+
+.range-picker { display: inline-flex; gap: 4px; }
+.range-picker button {
+  padding: 4px 9px; font-size: 12px; border-radius: 6px;
+  background: transparent; color: var(--text-secondary);
+}
+.range-picker button[aria-pressed="true"] {
+  background: var(--surface-2); color: var(--text-primary); font-weight: 600;
+  border-color: var(--axis);
+}
+
+.tt {
+  background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 8px; padding: 9px 11px; font-size: 12.5px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+}
+.tt .tt-t { color: var(--text-muted); font-size: 11px; margin-bottom: 5px; }
+.tt .tt-r { display: flex; align-items: center; gap: 7px; margin-top: 3px; }
+.tt .tt-r .sw { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.tt .tt-r .lb { color: var(--text-secondary); }
+.tt .tt-r .vl { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
+
+/* ==========================================================================
+   Alarm annunciator
+   [YAHIA] Visual weight is deliberate. A colour change alone requires someone
+   to already be looking; this bar is pinned above everything, uses the status
+   palette with an icon so it survives colour-blindness and greyscale, and
+   pulses only while an alarm is UNACKNOWLEDGED. Once a human accepts it the
+   motion and the sound both stop, because an alert you cannot quiet is one
+   people learn to ignore.
+   ========================================================================== */
+.alarmbar {
+  border: 1.5px solid currentColor;
+  border-radius: var(--radius);
+  padding: 11px 14px;
+  margin-bottom: 16px;
+  background: var(--surface-1);
+}
+.alarmbar.quiet    { color: var(--status-good); border-width: 1px; opacity: 0.75; }
+.alarmbar.warn     { color: var(--status-warning); }
+.alarmbar.crit     { color: var(--status-critical); }
+.alarmbar.stale    { color: var(--text-muted); }
+
+.alarmbar.quiet {
+  display: flex; align-items: center; gap: 9px; font-size: 13px;
+}
+
+/* The pulse marks "nobody has acknowledged this yet" and nothing else.
+   prefers-reduced-motion is honoured — the colour and icon still carry it. */
+@keyframes ab-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  50%      { box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 22%, transparent); }
+}
+.alarmbar.pulsing { animation: ab-pulse 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .alarmbar.pulsing { animation: none; }
+}
+
+.ab-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ab-title { font-weight: 650; font-size: 14px; }
+.ab-spacer { flex: 1; }
+
+.ab-chip {
+  font-size: 11px; font-weight: 650; letter-spacing: 0.02em;
+  padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor;
+}
+.ab-chip.crit { color: var(--status-critical); }
+.ab-chip.warn { color: var(--status-warning); }
+
+.alarmbar button {
+  font-size: 12.5px; padding: 5px 10px;
+  color: var(--text-primary);
+}
+.ab-sound { font-variant-numeric: tabular-nums; }
+
+.ab-note {
+  margin-top: 9px; font-size: 12px; color: var(--text-secondary);
+  padding-top: 9px; border-top: 1px solid var(--border);
+}
+
+.ab-list { list-style: none; margin: 12px 0 0; padding: 0; }
+.ab-list li {
+  display: grid;
+  grid-template-columns: 110px 150px 1fr auto;
+  gap: 10px; align-items: baseline;
+  padding: 9px 0; border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+.ab-list li > button { grid-row: span 2; align-self: center; }
+.ab-sev {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-weight: 650; font-size: 11.5px; letter-spacing: 0.02em;
+}
+.ab-sev.CRITICAL { color: var(--status-critical); }
+.ab-sev.WARNING  { color: var(--status-warning); }
+.ab-dev { font-family: var(--mono); font-size: 12px; color: var(--text-secondary); }
+.ab-reason { color: var(--text-primary); }
+.ab-meta {
+  grid-column: 2 / 4; font-size: 11.5px; color: var(--text-muted);
+}
+@media (max-width: 780px) {
+  .ab-list li { grid-template-columns: 1fr; }
+  .ab-meta { grid-column: 1; }
+}
+
+/* ==========================================================================
+   Arm rig servo readout - a small row under the main hero, same numeric
+   style as .stat but visually distinct since these are COMMANDED angles,
+   not measured values, and the note underneath has to stay legible.
+   ========================================================================== */
+.armservo-row {
+  display: flex; gap: 22px; flex-wrap: wrap; align-items: baseline;
+  margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);
+}
+.armservo { min-width: 60px; }
+.armservo .k {
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.armservo .v {
+  font-size: 17px; font-weight: 450; font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+.armservo-note { font-size: 11.5px; color: var(--text-muted); flex: 1; min-width: 200px; }
+
+/* ==========================================================================
+   Live simulation panel
+   [YAHIA] Two states via one class toggle, not two components: `.corner`
+   pins it bottom-right as a small preview box; `.expanded` takes over the
+   viewport. Both share the same <img>, so the stream never reconnects or
+   flickers when toggling - only its container's size/position changes.
+   ========================================================================== */
+.simview {
+  position: fixed;
+  z-index: 40;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 24px rgba(0,0,0,0.18);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.simview.corner {
+  right: 20px; bottom: 20px;
+  width: 300px; height: 200px;
+}
+.simview.expanded {
+  inset: 0; width: auto; height: auto; border-radius: 0;
+}
+
+.simview-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 7px 10px; border-bottom: 1px solid var(--border);
+  font-size: 12px; color: var(--text-secondary); flex: none;
+}
+.simview-title { font-weight: 600; }
+.simview-toggle {
+  padding: 2px 8px; font-size: 14px; line-height: 1; border-radius: 6px;
+}
+
+.simview-body {
+  flex: 1; min-height: 0; position: relative;
+  background: #000; display: flex; align-items: center; justify-content: center;
+  cursor: pointer;
+}
+.simview.expanded .simview-body { cursor: default; }
+.simview-body img {
+  width: 100%; height: 100%; object-fit: contain; display: block;
+}
+.simview-empty {
+  color: var(--text-muted); font-size: 12.5px; text-align: center;
+  padding: 16px; line-height: 1.6;
+}
+.simview-empty code {
+  font-family: var(--mono); font-size: 11.5px;
+  background: var(--surface-2); padding: 1px 5px; border-radius: 4px;
+}
+
+.simview-stale {
+  position: absolute; top: 8px; left: 8px;
+  background: color-mix(in srgb, var(--status-warning) 88%, black);
+  color: #1a1400;
+  font-size: 11px; font-weight: 650;
+  padding: 3px 9px; border-radius: 999px;
+}

@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>arduinobot_arm_bridge</name>
+  <version>0.0.1</version>
+  <description>
+    MQTT-to-ROS2 digital twin bridge. Subscribes to the arm/sensor rig's
+    telemetry topic (factory/arm/telemetry - see ARM_INTEGRATION.md at the
+    repo root) and republishes commanded servo angles as sensor_msgs/JointState
+    on /joint_states, so robot_state_publisher drives RViz/Gazebo from real
+    (or simulated) hardware instead of from Gazebo's own controllers.
+  </description>
+  <maintainer email="oudo214@gmail.com">mahmoudelsoly</maintainer>
+  <license>TODO: License declaration</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>trajectory_msgs</exec_depend>
+  <exec_depend>builtin_interfaces</exec_depend>
+  <!-- Not a ROS package - pip installs it. If rosdep cannot resolve this key
+       on your platform, `pip install paho-mqtt` covers it. -->
+  <exec_depend>python3-paho-mqtt</exec_depend>
+
+  <test_depend>ament_copyright</test_depend>
+  <test_depend>ament_flake8</test_depend>
+  <test_depend>ament_pep257</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

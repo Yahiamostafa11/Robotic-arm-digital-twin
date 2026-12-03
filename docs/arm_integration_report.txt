@@ -1,0 +1,348 @@
+================================================================================
+ ARM RIG FIELD LOG
+ From a bare STM32 to a live-mirrored robotic arm
+================================================================================
+
+How real MPU6050/ACS712/servo telemetry gets from a hand-wired STM32F401
+board, through a classic ESP32 gateway and MQTT, onto a live dashboard and a
+ROS2/Gazebo digital twin -- and the eleven real bugs it took to get there.
+
+Stack: STM32F401 (bare-metal) - ESP32 (Arduino/WiFi/MQTT) - Node.js/MySQL/SSE
+       - React/Recharts - ROS2 Jazzy/Gazebo (WSL2)
+
+
+--------------------------------------------------------------------------------
+01 -- SYSTEM: ONE READING, FIVE HOPS
+--------------------------------------------------------------------------------
+
+A single MPU6050/ACS712/servo sample makes five hops before it's a pixel on
+screen or a joint angle in Gazebo -- each one owned by a different piece of
+this project.
+
+  STM32F401                ESP32 gateway              MQTT broker
+  MPU6050, ACS712,   -->    parse CSV -> JSON   -->    factory/arm/telemetry
+  2x SG90 servos            windowed vibration RMS
+  USART1 CSV @115200
+                                                              |
+                                                              v
+                                                        Node backend
+                                                        normalize, classify,
+                                                        store, SSE stream
+                                                              |
+                                    +-------------------------+
+                                    v                         v
+                              React dashboard          arm_state_bridge.py
+                              live charts, alarms  <--  ROS2 / Gazebo (WSL2)
+                                    ^                         |
+                                    +---- camera MJPEG --------+
+
+Servo angles and sensor readings fan out from one MQTT topic to both the
+dashboard and the digital twin.
+
+
+--------------------------------------------------------------------------------
+02 -- ROLES: WHO OWNS WHAT
+--------------------------------------------------------------------------------
+
+No single layer is trusted to be honest on its own -- each one only forwards
+what it can actually stand behind.
+
+STM32F401
+  Samples MPU6050 (I2C), ACS712 current, a voltage divider; drives two SG90
+  servos on hardware PWM (TIM1). Owns nothing downstream -- just measures and
+  sends one CSV line per cycle over USART1.
+  (No DS18B20, no MAX9814, no 3rd servo wired.)
+
+ESP32 gateway
+  Parses the CSV, computes a coarse windowed vibration RMS itself (the STM32
+  doesn't), and republishes proper JSON to MQTT -- only for the fields
+  actually measured. Everything else goes out as explicit null, never a
+  guess.
+
+Backend
+  lib/normalizeArm.js is the real trust boundary: validate, clamp, or null --
+  nothing arriving over MQTT is assumed clean. Classifies status against
+  ISA-18.2-style thresholds and streams live over SSE.
+
+Dashboard
+  Plots exactly what's real: live current/voltage/vibration charts, a
+  condition card labelling servo angles "commanded, open-loop -- not
+  sensed," and the Gazebo camera feed side by side.
+
+Digital twin
+  arm_state_bridge.py subscribes to the same MQTT topic and mirrors real
+  commanded angles onto a URDF model in Gazebo -- a live reflection of the
+  hardware, not a scripted animation.
+
+
+--------------------------------------------------------------------------------
+03 -- FIELD LOG: ELEVEN PROBLEMS, IN THE ORDER THEY HAPPENED
+--------------------------------------------------------------------------------
+
+Every one of these was diagnosed from actual evidence -- a serial monitor
+line, a flash-verify checksum, a decoded hex string -- not guessed and hoped
+fixed.
+
+--------------------------------------------------------------------------------
+[1] THE GATEWAY WAS DESIGNED FOR A CHIP NOBODY HAD                 [Design]
+--------------------------------------------------------------------------------
+Problem
+  The original plan paired the STM32 with an ESP32-S3 gateway, matching the
+  motor node's chip family. The actual inventory only had classic ESP32 Dev
+  Modules (30-pin) and an ESP8266.
+
+Fix
+  Rebuilt the gateway for classic ESP32, using its default hardware Serial2
+  pins (GPIO16/17) -- no custom pin remap needed.
+
+Why this works
+  The gateway does no sensing of its own -- UART in, MQTT out -- so the
+  classic-vs-S3 ADC/pin differences that would matter for a sensor-carrying
+  board are irrelevant here.
+
+--------------------------------------------------------------------------------
+[2] WINDOWS NEVER SAW THE BOARD AT ALL                              [Driver]
+--------------------------------------------------------------------------------
+Problem
+  No COM port appeared. Device Manager showed the ESP32's CP2102 USB-UART
+  bridge sitting under "Other devices" with a warning icon -- detected
+  electrically, no driver bound.
+
+Fix
+  Installed the Silicon Labs CP210x Universal Windows Driver.
+
+Why this works
+  The cable and port were fine the whole time -- this was purely a missing
+  OS-level driver, confirmed by the exact chip name Windows already
+  recognized on its own.
+
+--------------------------------------------------------------------------------
+[3] THE CSV FIRMWARE WASN'T THE JSON FIRMWARE                  [Integration]
+--------------------------------------------------------------------------------
+Problem
+  The gateway was built to relay pre-validated JSON. The STM32 actually
+  wired to the sensors ran a different, simpler bring-up firmware sending
+  plain CSV -- every line got dropped as invalid JSON.
+
+Fix
+  Rewrote the gateway to parse the real CSV format and build the backend's
+  JSON schema itself -- mapping only the fields genuinely measured (voltage,
+  current, servo angles) and sending vibration, temperature, and acoustic
+  level as explicit null.
+
+Why this works
+  Reflashing the STM32 with the fuller JSON firmware wasn't safe -- that
+  firmware halts forever at boot if a DS18B20 doesn't answer, and none is
+  wired. Meeting the gateway to the hardware that's actually there beat
+  forcing a firmware swap the wiring couldn't support.
+
+  Evidence: TX (207 bytes) relayed=1 dropped=0 volt=5.22V curr=0.54A
+
+--------------------------------------------------------------------------------
+[4] ONE RAW SAMPLE ISN'T A VIBRATION MEASUREMENT                   [Design]
+--------------------------------------------------------------------------------
+Problem
+  The MPU6050's X/Y/Z arrived once per second, gravity included.
+  vibration_rms means a gravity-removed RMS over a fast window (the motor
+  node samples 500x/second) -- relabeling one raw sample would read ~1g at
+  rest and trip the critical alarm immediately. A false reading, not a
+  measurement.
+
+Fix
+  Implemented real gravity removal (a slow EMA) and a 5-sample rolling-
+  window RMS/peak/crest -- on the gateway, since the STM32 doesn't do it --
+  and reported the true (low) sample rate alongside it.
+
+Why this works
+  The backend already has a mechanism for exactly this case:
+  lib/normalizeArm.js flags anything under 400 Hz as low_sample_rate /
+  untrusted, so the dashboard shows a real but low-confidence reading
+  instead of pretending it's equivalent to the motor's calibrated broadband
+  figure.
+
+--------------------------------------------------------------------------------
+[5] REAL DATA IN, BLANK CHARTS ANYWAY                            [Frontend]
+--------------------------------------------------------------------------------
+Problem
+  Vibration and crest-factor charts stayed empty even with confirmed live
+  data reaching the backend. Inspecting the rendered SVG showed nothing but
+  isolated zero-length "M...Z" points -- no connecting line at all.
+
+Fix
+  Pre-filtered the chart's data to only the completed-window points before
+  handing it to VibrationChart/CrestChart, leaving connectNulls and every
+  other chart untouched.
+
+Why this works
+  Every real vibration point was flanked by nulls (4 of every 5 samples, by
+  design -- see [4]) with connectNulls={false}, so Recharts drew each one as
+  an isolated dot with no line between them. That null means "no new point
+  yet," not "sensor error" -- unlike current/voltage, where a null really
+  does mean a dropped reading, so those charts kept their original behavior.
+
+--------------------------------------------------------------------------------
+[6] VERIFIED FLASHES THAT CHANGED NOTHING                        [Firmware]
+--------------------------------------------------------------------------------
+Problem
+  Servo positions never appeared, no matter how many times the "fixed"
+  STM32 firmware was flashed -- even with a clean ST-LINK Utility log
+  (Verification...OK, matching device ID, matching checksum) and an
+  explicit reset.
+
+Fix
+  Read the flash contents back through the debugger's own memory viewer and
+  compared them byte-for-byte against the built binary -- confirmed the
+  correct image really was on the chip. That ruled out the flashing tool
+  entirely and pointed straight at the firmware source.
+
+Why this works
+  A verified checksum only proves the bytes landed in flash -- not that the
+  running code does what its author intended. Reading the source (see [7])
+  is what actually explained the symptom.
+
+--------------------------------------------------------------------------------
+[7] A CLOCK THAT WAS NEVER ACTUALLY CONFIGURED                   [Firmware]
+--------------------------------------------------------------------------------
+Root cause
+  SystemInit() -- the CMSIS function that runs automatically before main()
+  -- explicitly resets the clock to its power-on default: internal 16 MHz
+  oscillator, no PLL. Nothing in main.c ever reconfigured it, yet the UART
+  baud divisor and the servo PWM timer prescaler were both hand-computed
+  assuming an 84 MHz clock.
+
+Effect
+  One missing clock config, two silent failures: real UART baud landed near
+  22,000 (not 115,200) and real servo PWM frequency near 9.5 Hz (not 50 Hz)
+  -- corrupting the telemetry line AND explaining why the servos never
+  physically moved, from a single root cause.
+
+Fix
+  Added a proper HSI->PLL->84 MHz clock configuration as the first thing
+  main() does. Rebuilt the entire project from source against the real
+  toolchain and verified the new binary linked clean.
+
+Why this works
+  Every other constant in the file was already correct FOR 84 MHz -- the
+  fix was bringing the clock up to match what the rest of the code already
+  assumed, not re-deriving new constants for a slower one.
+
+--------------------------------------------------------------------------------
+[8] INTEGERS PRINTED FINE; EVERY FLOAT WAS BLANK                [Toolchain]
+--------------------------------------------------------------------------------
+Problem
+  With the clock fixed, servo angles finally appeared -- but every %.2f
+  field (X, Y, Z, voltage, current) printed as nothing at all.
+
+  Evidence: Dropped malformed line: X:,Y:,Z:,Pitch:0,Roll:-4,Volt:,Curr:,
+            S1_Pos:30,S2_Pos:150
+
+Root cause
+  Linking with --specs=nano.specs splits newlib's printf family in two:
+  printf/sprintf route through vfprintf (float-capable once forced with
+  -u _printf_float), but snprintf/vsnprintf -- what this code actually
+  calls -- route through a SEPARATE, integer-only _svfiprintf_r. Forcing
+  the first family left the second one untouched.
+
+Fix
+  Dropped --specs=nano.specs entirely and linked the standard C library.
+
+Why this works
+  The final image is under 30 KB on a 256 KB chip -- the space nano.specs
+  saves was never a real constraint here, so removing the split avoided the
+  whole issue instead of chasing a second linker flag for a second printf
+  family.
+
+--------------------------------------------------------------------------------
+[9] A CRITICAL ALARM THAT WASN'T A BUG                    [Verified working]
+--------------------------------------------------------------------------------
+Observation
+  Supply voltage read a steady 3.3V -- well under the 4.2V brownout floor --
+  confirmed across a full backend restart, so it wasn't stale state.
+
+Likely cause
+  The board was almost certainly running on the ST-LINK's current-limited
+  USB power alone during a flashing session, not its dedicated 5V supply --
+  not enough headroom for two servos and sensors together.
+
+Why this matters
+  This is the alarm system doing exactly its job on real hardware for the
+  first time -- catching a genuine brownout, not raising a false one.
+
+--------------------------------------------------------------------------------
+[10] THE WATCHDOG THAT COULDN'T RESTART ITSELF              [Infrastructure]
+--------------------------------------------------------------------------------
+Problem
+  web_video_server (the camera stream) is known to hang without crashing,
+  so a watchdog polls a real snapshot every 15s and restarts the whole
+  pipeline after three misses. It correctly detected the hang -- then died
+  itself instead of recovering.
+
+  Evidence:
+    [watchdog] snapshot check failed (3/3)
+    [watchdog] restarting the whole pipeline...
+    run_digital_twin.sh: line 113: exec: run_digital_twin.sh: not found
+
+Root cause
+  Invoked as "bash run_digital_twin.sh" (no ./ prefix), $0 holds the bare
+  filename -- no slash in it. exec "$0" hands that straight to execve(),
+  which needs either a slash in the path or a $PATH hit. Neither was true.
+
+Fix
+  Changed the restart to "exec bash "$0" "$@"" -- routes through bash,
+  which reads $0 as a script file by path, no PATH lookup involved.
+
+--------------------------------------------------------------------------------
+[11] BIGGER SWING FOR THE PRESENTATION                             [Polish]
+--------------------------------------------------------------------------------
+Ask
+  The arm's swing should read clearly on camera during the live demo.
+
+Finding
+  The real servo's full 0-180 deg sweep already mapped 1:1 onto the URDF's
+  full +/-90 deg joint limit -- there was no unused range to exploit
+  without widening the model itself.
+
+Fix
+  Widened joint_1/joint_2 to +/-120 deg in the URDF and added a matching
+  angle_scale_factor (4/3x) in arm_state_bridge.py, rebuilt the ROS2
+  packages, and confirmed the wider arc live before presenting -- a single
+  parameter to revert either side if needed.
+
+
+--------------------------------------------------------------------------------
+04 -- STATUS: WHAT'S LIVE, WHAT'S STILL OPEN
+--------------------------------------------------------------------------------
+
+  Channel                       State      Note
+  ----------------------------  ---------  --------------------------------
+  Current (ACS712)              live       real, every report
+  Voltage (divider)             live       real, every report
+  Servo base / pitch            live       commanded angle, open-loop
+  Accel X/Y/Z (raw)             live       instantaneous, every report
+  Vibration RMS/peak/crest      partial    real, but ~1 Hz -- flagged
+                                            low-confidence
+  Surface temp (DS18B20)        not wired  honest null, not fabricated
+  Acoustic level (MAX9814)      not wired  honest null, not fabricated
+  Gripper servo                 not wired  3rd servo, phase 2
+  Gazebo digital twin           live       mirrors real commanded angles
+
+
+--------------------------------------------------------------------------------
+05 -- STANDING RULE: NEVER PUBLISH A VALUE THAT WASN'T MEASURED
+--------------------------------------------------------------------------------
+
+The gripper, the temperature sensor, the acoustic sensor, and the fast
+vibration window all don't exist on this rig yet -- and every one of them
+reports an honest null instead of a plausible-looking guess, all the way
+from the STM32's own halt-on-missing-sensor design to the gateway's
+field-by-field mapping to the backend's coerce-or-null trust boundary.
+
+A dashboard that shows nothing for a sensor that isn't there is more
+trustworthy than one that quietly shows a number for it -- and easier to
+finish correctly later.
+
+
+================================================================================
+ Arm rig digital twin -- predictive maintenance platform
+ Field log -- 11 incidents resolved
+================================================================================

@@ -1,0 +1,648 @@
+<title>Arm Rig Field Log</title>
+<meta name="description" content="How the robotic-arm digital twin's real hardware, gateway, backend, and simulation were built, broken, and fixed.">
+
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+
+:root{
+  --bg:#eef1f4;
+  --surface:#ffffff;
+  --surface-2:#e4e9ef;
+  --text:#12243d;
+  --muted:#4c637f;
+  --accent:#b96a10;
+  --accent-2:#1f7a70;
+  --danger:#b23a26;
+  --line:#c7d2df;
+  --code-bg:#0f2038;
+  --code-text:#dce8f5;
+  --shadow: 0 1px 2px rgba(18,36,61,.06);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e1d33;
+    --surface:#152a49;
+    --surface-2:#1c3557;
+    --text:#e8eef5;
+    --muted:#92a8c0;
+    --accent:#e8a33d;
+    --accent-2:#5fc9c0;
+    --danger:#ea7a63;
+    --line:#2a4468;
+    --code-bg:#0a1729;
+    --code-text:#cfe0f0;
+    --shadow: 0 1px 2px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0e1d33;
+  --surface:#152a49;
+  --surface-2:#1c3557;
+  --text:#e8eef5;
+  --muted:#92a8c0;
+  --accent:#e8a33d;
+  --accent-2:#5fc9c0;
+  --danger:#ea7a63;
+  --line:#2a4468;
+  --code-bg:#0a1729;
+  --code-text:#cfe0f0;
+  --shadow: 0 1px 2px rgba(0,0,0,.35);
+}
+
+*{box-sizing:border-box}
+body{
+  background:var(--bg);
+  color:var(--text);
+  font-family:'IBM Plex Serif', Georgia, serif;
+  padding:0 20px;
+  line-height:1.62;
+}
+::selection{ background:var(--accent); color:#12243d; }
+
+.wrap{ max-width:800px; margin:0 auto; padding-block:48px 96px; }
+
+h1,h2,h3,.mono,.label,button,.btn{ font-family:'IBM Plex Sans', system-ui, sans-serif; }
+code, pre, .val, .tag, .kv dd, .rowline{ font-family:'IBM Plex Mono', ui-monospace, Menlo, monospace; }
+
+/* ---------- Header ---------- */
+header.top{ margin-bottom:56px; }
+.eyebrow{
+  font-family:'IBM Plex Mono', monospace;
+  font-size:12.5px; letter-spacing:.12em; text-transform:uppercase;
+  color:var(--accent); font-weight:600;
+  display:flex; align-items:center; gap:10px;
+}
+.eyebrow::before{ content:""; width:22px; height:1px; background:var(--accent); display:inline-block; }
+h1{
+  font-size:clamp(30px,5vw,42px);
+  line-height:1.08;
+  font-weight:700;
+  margin:10px 0 6px;
+  text-wrap:balance;
+  letter-spacing:-.01em;
+}
+.subtitle{
+  color:var(--muted);
+  font-size:16.5px;
+  max-width:60ch;
+  margin:0 0 22px;
+}
+.stackline{
+  display:flex; flex-wrap:wrap; gap:8px 10px;
+  font-size:12.5px;
+}
+.chip{
+  border:1px solid var(--line);
+  border-radius:3px;
+  padding:4px 9px;
+  color:var(--muted);
+  background:var(--surface);
+  font-family:'IBM Plex Mono',monospace;
+  letter-spacing:.01em;
+}
+
+/* ---------- section rhythm ---------- */
+section{ margin-top:60px; }
+.section-head{ margin-bottom:20px; }
+.section-num{
+  font-family:'IBM Plex Mono',monospace;
+  font-size:12px; color:var(--accent); font-weight:600; letter-spacing:.08em;
+  display:block; margin-bottom:4px;
+}
+h2{
+  font-size:24px; font-weight:700; margin:0 0 4px; letter-spacing:-.01em;
+  text-wrap:balance;
+}
+.section-dek{ color:var(--muted); font-size:15px; max-width:62ch; margin:0; }
+
+p{ margin:0 0 14px; }
+p:last-child{margin-bottom:0}
+
+/* ---------- architecture diagram card ---------- */
+.diagram-card{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:8px;
+  padding:20px 18px 8px;
+  box-shadow:var(--shadow);
+}
+.diagram-card .mermaid{ font-family:'IBM Plex Mono',monospace !important; }
+.diagram-caption{
+  font-family:'IBM Plex Mono',monospace;
+  font-size:11.5px; color:var(--muted); text-align:center;
+  padding:10px 0 4px; letter-spacing:.02em;
+}
+
+/* ---------- stack table ---------- */
+.stack-grid{
+  display:grid; grid-template-columns:1fr; gap:1px;
+  background:var(--line);
+  border:1px solid var(--line);
+  border-radius:8px; overflow:hidden;
+}
+.stack-row{
+  background:var(--surface);
+  display:grid; grid-template-columns: 160px 1fr; gap:16px;
+  padding:13px 16px;
+}
+.stack-row dt{
+  font-family:'IBM Plex Sans',sans-serif; font-weight:600; font-size:13px;
+  color:var(--accent-2);
+}
+.stack-row dd{ margin:0; font-size:14.5px; color:var(--text); }
+.stack-row dd .mono{ color:var(--muted); font-size:12.5px; }
+@media (max-width:520px){
+  .stack-row{ grid-template-columns:1fr; gap:2px; }
+}
+
+/* ---------- incident log ---------- */
+.log{ position:relative; }
+.log::before{
+  content:"";
+  position:absolute; left:19px; top:6px; bottom:6px; width:1px;
+  background:repeating-linear-gradient(to bottom, var(--line) 0 4px, transparent 4px 8px);
+}
+.incident{
+  position:relative;
+  padding-left:52px;
+  margin-bottom:34px;
+}
+.incident:last-child{ margin-bottom:0; }
+.incident-num{
+  position:absolute; left:0; top:0;
+  width:39px; height:39px;
+  border-radius:50%;
+  background:var(--surface);
+  border:1px solid var(--line);
+  display:flex; align-items:center; justify-content:center;
+  font-family:'IBM Plex Mono',monospace; font-weight:600; font-size:14px;
+  color:var(--accent);
+  z-index:1;
+}
+.incident-card{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:8px;
+  box-shadow:var(--shadow);
+  overflow:hidden;
+}
+.incident-head{
+  padding:15px 18px 13px;
+  border-bottom:1px solid var(--line);
+}
+.incident-title{
+  font-family:'IBM Plex Sans',sans-serif; font-weight:600; font-size:16.5px;
+  margin:0 0 5px;
+}
+.incident-meta{
+  display:flex; flex-wrap:wrap; gap:6px;
+}
+.sev{
+  font-family:'IBM Plex Mono',monospace; font-size:10.5px; font-weight:600;
+  letter-spacing:.06em; text-transform:uppercase;
+  padding:2.5px 7px; border-radius:20px;
+  border:1px solid currentColor;
+}
+.sev.high{ color:var(--danger); }
+.sev.mid{ color:var(--accent); }
+.sev.info{ color:var(--accent-2); }
+
+.incident-body{ padding:16px 18px 18px; display:grid; gap:14px; }
+.field{ display:grid; gap:5px; }
+.field-label{
+  font-family:'IBM Plex Sans',sans-serif; font-weight:600; font-size:11.5px;
+  text-transform:uppercase; letter-spacing:.09em; color:var(--muted);
+}
+.field p{ font-size:14.8px; }
+.why{
+  background:var(--surface-2);
+  border-left:3px solid var(--accent-2);
+  border-radius:0 6px 6px 0;
+  padding:10px 13px;
+  font-size:14px;
+}
+.why .field-label{ color:var(--accent-2); }
+
+pre.evidence{
+  background:var(--code-bg);
+  color:var(--code-text);
+  border-radius:6px;
+  padding:12px 14px;
+  font-size:12.3px;
+  line-height:1.55;
+  overflow-x:auto;
+  margin:0;
+  white-space:pre;
+}
+pre.evidence .g{ color:#8ad6c9; }
+pre.evidence .a{ color:#f0b968; }
+pre.evidence .r{ color:#ef8b78; }
+pre.evidence .m{ color:#7fa7cf; }
+
+/* ---------- callout ---------- */
+.callout{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-left:3px solid var(--danger);
+  border-radius:0 8px 8px 0;
+  padding:14px 18px;
+  font-size:14.8px;
+  box-shadow:var(--shadow);
+}
+.callout .field-label{ color:var(--danger); }
+
+/* ---------- results table ---------- */
+.results{ width:100%; border-collapse:collapse; font-size:14px; }
+.results th, .results td{
+  text-align:left; padding:9px 12px; border-bottom:1px solid var(--line);
+}
+.results th{
+  font-family:'IBM Plex Sans',sans-serif; font-weight:600; font-size:11.5px;
+  text-transform:uppercase; letter-spacing:.07em; color:var(--muted);
+}
+.results td.status{ font-family:'IBM Plex Mono',monospace; font-size:12.5px; }
+.dot{ display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:6px; }
+.dot.ok{ background:var(--accent-2); }
+.dot.partial{ background:var(--accent); }
+.results-wrap{ overflow-x:auto; border:1px solid var(--line); border-radius:8px; }
+.results-wrap table{ min-width:520px; }
+.results-wrap .stack-row, .results-wrap{ background:var(--surface); }
+
+/* ---------- footer ---------- */
+footer{
+  margin-top:72px; padding-top:20px; border-top:1px solid var(--line);
+  font-family:'IBM Plex Mono',monospace; font-size:11.5px; color:var(--muted);
+  display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;
+}
+</style>
+
+<div class="wrap">
+
+<header class="top">
+  <span class="eyebrow">Field log &middot; arm rig digital twin</span>
+  <h1>From a bare STM32 to a live-mirrored robotic arm</h1>
+  <p class="subtitle">
+    How real MPU6050/ACS712/servo telemetry gets from a hand-wired STM32F401 board,
+    through a classic ESP32 gateway and MQTT, onto a live dashboard and a
+    ROS2/Gazebo digital twin &mdash; and the eleven real bugs it took to get there.
+  </p>
+  <div class="stackline">
+    <span class="chip">STM32F401 &middot; bare-metal</span>
+    <span class="chip">ESP32 &middot; Arduino/WiFi/MQTT</span>
+    <span class="chip">Node.js &middot; MySQL &middot; SSE</span>
+    <span class="chip">React &middot; Recharts</span>
+    <span class="chip">ROS2 Jazzy &middot; Gazebo &middot; WSL2</span>
+  </div>
+</header>
+
+<section id="architecture">
+  <div class="section-head">
+    <span class="section-num">01 &mdash; System</span>
+    <h2>One reading, five hops</h2>
+    <p class="section-dek">A single MPU6050/ACS712/servo sample makes five hops before it's a pixel on screen or a joint angle in Gazebo &mdash; each one owned by a different piece of this project.</p>
+  </div>
+
+  <div class="diagram-card">
+    <pre class="mermaid">
+flowchart LR
+    STM["STM32F401\nMPU6050 &middot; ACS712 &middot; 2&times; SG90\nUSART1 CSV, 115200 baud"]
+    ESP["ESP32 gateway\nparse CSV &rarr; JSON\nwindowed vibration RMS"]
+    MQ["MQTT broker\nfactory/arm/telemetry"]
+    BE["Node backend\nnormalize &middot; classify &middot; store\nSSE stream"]
+    DASH["React dashboard\nlive charts &middot; alarms"]
+    ROS["arm_state_bridge.py\nROS2 / Gazebo (WSL2)"]
+
+    STM -->|UART2| ESP -->|WiFi| MQ --> BE --> DASH
+    MQ --> ROS
+    ROS -->|camera MJPEG| DASH
+    </pre>
+    <div class="diagram-caption">servo angles and sensor readings fan out from one MQTT topic to both the dashboard and the digital twin</div>
+  </div>
+</section>
+
+<section id="stack">
+  <div class="section-head">
+    <span class="section-num">02 &mdash; Roles</span>
+    <h2>Who owns what</h2>
+    <p class="section-dek">No single layer is trusted to be honest on its own &mdash; each one only forwards what it can actually stand behind.</p>
+  </div>
+
+  <div class="stack-grid">
+    <div class="stack-row">
+      <dt>STM32F401</dt>
+      <dd>Samples MPU6050 (I2C), ACS712 current, a voltage divider; drives two SG90 servos on hardware PWM (TIM1). Owns nothing downstream &mdash; just measures and sends one CSV line per cycle over USART1. <span class="mono">no DS18B20, no MAX9814, no 3rd servo wired</span></dd>
+    </div>
+    <div class="stack-row">
+      <dt>ESP32 gateway</dt>
+      <dd>Parses the CSV, computes a coarse windowed vibration RMS itself (the STM32 doesn't), and republishes proper JSON to MQTT &mdash; only for the fields actually measured. Everything else goes out as explicit <span class="mono">null</span>, never a guess.</dd>
+    </div>
+    <div class="stack-row">
+      <dt>Backend</dt>
+      <dd><span class="mono">lib/normalizeArm.js</span> is the real trust boundary: validate, clamp, or null &mdash; nothing arriving over MQTT is assumed clean. Classifies status against ISA-18.2-style thresholds and streams live over SSE.</dd>
+    </div>
+    <div class="stack-row">
+      <dt>Dashboard</dt>
+      <dd>Plots exactly what's real: live current/voltage/vibration charts, a condition card labelling servo angles "commanded, open-loop &mdash; not sensed," and the Gazebo camera feed side by side.</dd>
+    </div>
+    <div class="stack-row">
+      <dt>Digital twin</dt>
+      <dd><span class="mono">arm_state_bridge.py</span> subscribes to the same MQTT topic and mirrors real commanded angles onto a URDF model in Gazebo &mdash; a live reflection of the hardware, not a scripted animation.</dd>
+    </div>
+  </div>
+</section>
+
+<section id="log">
+  <div class="section-head">
+    <span class="section-num">03 &mdash; Field log</span>
+    <h2>Eleven problems, in the order they happened</h2>
+    <p class="section-dek">Every one of these was diagnosed from actual evidence &mdash; a serial monitor line, a flash-verify checksum, a decoded hex string &mdash; not guessed and hoped fixed.</p>
+  </div>
+
+  <div class="log">
+
+    <div class="incident">
+      <div class="incident-num">1</div>
+      <div class="incident-card">
+        <div class="incident-head">
+          <h3 class="incident-title">The gateway was designed for a chip nobody had</h3>
+          <div class="incident-meta"><span class="sev info">Design</span></div>
+        </div>
+        <div class="incident-body">
+          <div class="field"><span class="field-label">Problem</span>
+            <p>The original plan paired the STM32 with an ESP32-S3 gateway &mdash; matching the motor node's chip family. The actual inventory only had classic ESP32 Dev Modules (30-pin) and an ESP8266.</p>
+          </div>
+          <div class="field"><span class="field-label">Fix</span>
+            <p>Rebuilt the gateway for classic ESP32, using its default hardware <span class="mono">Serial2</span> pins (GPIO16/17) &mdash; no custom pin remap needed.</p>
+          </div>
+          <div class="why"><span class="field-label">Why this works</span>
+            <p>The gateway does no sensing of its own &mdash; UART in, MQTT out &mdash; so the classic-vs-S3 ADC/pin differences that would matter for a sensor-carrying board are irrelevant here.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="incident">
+      <div class="incident-num">2</div>
+      <div class="incident-card">
+        <div class="incident-head">
+          <h3 class="incident-title">Windows never saw the board at all</h3>
+          <div class="incident-meta"><span class="sev info">Driver</span></div>
+        </div>
+        <div class="incident-body">
+          <div class="field"><span class="field-label">Problem</span>
+            <p>No COM port appeared. Device Manager showed the ESP32's CP2102 USB-UART bridge sitting under &ldquo;Other devices&rdquo; with a warning icon &mdash; detected electrically, no driver bound.</p>
+          </div>
+          <div class="field"><span class="field-label">Fix</span>
+            <p>Installed the Silicon Labs CP210x Universal Windows Driver.</p>
+          </div>
+          <div class="why"><span class="field-label">Why this works</span>
+            <p>The cable and port were fine the whole time &mdash; this was purely a missing OS-level driver, confirmed by the exact chip name Windows already recognized on its own.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="incident">
+      <div class="incident-num">3</div>
+      <div class="incident-card">
+        <div class="incident-head">
+          <h3 class="incident-title">The CSV firmware wasn't the JSON firmware</h3>
+          <div class="incident-meta"><span class="sev mid">Integration</span></div>
+        </div>
+        <div class="incident-body">
+          <div class="field"><span class="field-label">Problem</span>
+            <p>The gateway was built to relay pre-validated JSON. The STM32 actually wired to the sensors ran a different, simpler bring-up firmware sending plain CSV &mdash; every line got dropped as invalid JSON.</p>
+          </div>
+          <div class="field"><span class="field-label">Fix</span>
+            <p>Rewrote the gateway to parse the real CSV format and build the backend's JSON schema itself &mdash; mapping only the fields genuinely measured (voltage, current, servo angles) and sending vibration, temperature, and acoustic level as explicit <span class="mono">null</span>.</p>
+          </div>
+          <div class="why"><span class="field-label">Why this works</span>
+            <p>Reflashing the STM32 with the fuller JSON firmware wasn't safe &mdash; that firmware halts forever at boot if a DS18B20 doesn't answer, and none is wired. Meeting the gateway to the hardware that's actually there beat forcing a firmware swap the wiring couldn't support.</p>
+          </div>
+          <pre class="evidence"><span class="m">TX (207 bytes) relayed=1 dropped=0</span> <span class="g">volt=5.22V curr=0.54A</span></pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="incident">
+      <div class="incident-num">4</div>
+      <div class="incident-card">
+        <div class="incident-head">
+          <h3 class="incident-title">One raw sample isn't a vibration measurement</h3>
+          <div class="incident-meta"><span class="sev info">Design</span></div>
+        </div>
+        <div class="incident-body">
+          <div class="field"><span class="field-label">Problem</span>
+            <p>The MPU6050's X/Y/Z arrived once per second, gravity included. <span class="mono">vibration_rms</span> means a gravity-removed RMS over a fast window (the motor node samples 500&times;/second) &mdash; relabeling one raw sample would read ~1&thinsp;g at rest and trip the critical alarm immediately. A false reading, not a measurement.</p>
+          </div>
+          <div class="field"><span class="field-label">Fix</span>
+            <p>Implemented real gravity removal (a slow EMA) and a 5-sample rolling-window RMS/peak/crest &mdash; on the gateway, since the STM32 doesn't do it &mdash; and reported the true (low) sample rate alongside it.</p>
+          </div>
+          <div class="why"><span class="field-label">Why this works</span>
+            <p>The backend already has a mechanism for exactly this case: <span class="mono">lib/normalizeArm.js</span> flags anything under 400&thinsp;Hz as <span class="mono">low_sample_rate</span> / untrusted, so the dashboard shows a real but low-confidence reading instead of pretending it's equivalent to the motor's calibrated broadband figure.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="incident">
+      <div class="incident-num">5</div>
+      <div class="incident-card">
+        <div class="incident-head">
+          <h3 class="incident-title">Real data in, blank charts anyway</h3>
+          <div class="incident-meta"><span class="sev mid">Frontend</span></div>
+        </div>
+        <div class="incident-body">
+          <div class="field"><span class="field-label">Problem</span>
+            <p>Vibration and crest-factor charts stayed empty even with confirmed live data reaching the backend. Inspecting the rendered SVG showed nothing but isolated zero-length <span class="mono">M&hellip;Z</span> points &mdash; no connecting line at all.</p>
+          </div>
+          <div class="field"><span class="field-label">Fix</span>
+            <p>Pre-filtered the chart's data to only the completed-window points before handing it to <span class="mono">VibrationChart</span>/<span class="mono">CrestChart</span>, leaving <span class="mono">connectNulls</span> and every other chart untouched.</p>
+          </div>
+          <div class="why"><span class="field-label">Why this works</span>
+            <p>Every real vibration point was flanked by nulls (4 of every 5 samples, by design &mdash; see #4) with <span class="mono">connectNulls={false}</span>, so Recharts drew each one as an isolated dot with no line between them. That null means &ldquo;no new point yet,&rdquo; not &ldquo;sensor error&rdquo; &mdash; unlike current/voltage, where a null really does mean a dropped reading, so those charts kept their original behavior.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="incident">
+      <div class="incident-num">6</div>
+      <div class="incident-card">
+        <div class="incident-head">
+          <h3 class="incident-title">Verified flashes that changed nothing</h3>
+          <div class="incident-meta"><span class="sev high">Firmware</span></div>
+        </div>
+        <div class="incident-body">
+          <div class="field"><span class="field-label">Problem</span>
+            <p>Servo positions never appeared, no matter how many times the &ldquo;fixed&rdquo; STM32 firmware was flashed &mdash; even with a clean ST-LINK Utility log (<span class="mono">Verification&hellip;OK</span>, matching device ID, matching checksum) and an explicit reset.</p>
+          </div>
+          <div class="field"><span class="field-label">Fix</span>
+            <p>Read the flash contents back through the debugger's own memory viewer and compared them byte-for-byte against the built binary &mdash; confirmed the correct image really was on the chip. That ruled out the flashing tool entirely and pointed straight at the firmware source.</p>
+          </div>
+          <div class="why"><span class="field-label">Why this works</span>
+            <p>A verified checksum only proves the bytes landed in flash &mdash; not that the running code does what its author intended. Reading the source (see #7) is what actually explained the symptom.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="incident">
+      <div class="incident-num">7</div>
+      <div class="incident-card">
+        <div class="incident-head">
+          <h3 class="incident-title">A clock that was never actually configured</h3>
+          <div class="incident-meta"><span class="sev high">Firmware</span></div>
+        </div>
+        <div class="incident-body">
+          <div class="field"><span class="field-label">Root cause</span>
+            <p><span class="mono">SystemInit()</span> &mdash; the CMSIS function that runs automatically before <span class="mono">main()</span> &mdash; explicitly resets the clock to its power-on default: internal 16&thinsp;MHz oscillator, no PLL. Nothing in <span class="mono">main.c</span> ever reconfigured it, yet the UART baud divisor and the servo PWM timer prescaler were both hand-computed assuming an 84&thinsp;MHz clock.</p>
+          </div>
+          <div class="field"><span class="field-label">Effect</span>
+            <p>One missing clock config, two silent failures: real UART baud landed near 22,000 (not 115,200) and real servo PWM frequency near 9.5&thinsp;Hz (not 50&thinsp;Hz) &mdash; corrupting the telemetry line <em>and</em> explaining why the servos never physically moved, from a single root cause.</p>
+          </div>
+          <div class="field"><span class="field-label">Fix</span>
+            <p>Added a proper HSI&rarr;PLL&rarr;84&thinsp;MHz clock configuration as the first thing <span class="mono">main()</span> does. Rebuilt the entire project from source against the real toolchain and verified the new binary linked clean.</p>
+          </div>
+          <div class="why"><span class="field-label">Why this works</span>
+            <p>Every other constant in the file was already correct <em>for 84&thinsp;MHz</em> &mdash; the fix was bringing the clock up to match what the rest of the code already assumed, not re-deriving new constants for a slower one.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="incident">
+      <div class="incident-num">8</div>
+      <div class="incident-card">
+        <div class="incident-head">
+          <h3 class="incident-title">Integers printed fine; every float was blank</h3>
+          <div class="incident-meta"><span class="sev high">Toolchain</span></div>
+        </div>
+        <div class="incident-body">
+          <div class="field"><span class="field-label">Problem</span>
+            <p>With the clock fixed, servo angles finally appeared &mdash; but every <span class="mono">%.2f</span> field (X, Y, Z, voltage, current) printed as nothing at all.</p>
+          </div>
+          <pre class="evidence">Dropped malformed line: <span class="r">X:,Y:,Z:</span>,Pitch:0,Roll:-4,<span class="r">Volt:,Curr:</span>,S1_Pos:30,S2_Pos:150</pre>
+          <div class="field"><span class="field-label">Root cause</span>
+            <p>Linking with <span class="mono">--specs=nano.specs</span> splits newlib's printf family in two: <span class="mono">printf</span>/<span class="mono">sprintf</span> route through <span class="mono">vfprintf</span> (float-capable once forced with <span class="mono">-u _printf_float</span>), but <span class="mono">snprintf</span>/<span class="mono">vsnprintf</span> &mdash; what this code actually calls &mdash; route through a <em>separate</em>, integer-only <span class="mono">_svfiprintf_r</span>. Forcing the first family left the second one untouched.</p>
+          </div>
+          <div class="field"><span class="field-label">Fix</span>
+            <p>Dropped <span class="mono">--specs=nano.specs</span> entirely and linked the standard C library.</p>
+          </div>
+          <div class="why"><span class="field-label">Why this works</span>
+            <p>The final image is under 30&thinsp;KB on a 256&thinsp;KB chip &mdash; the space nano.specs saves was never a real constraint here, so removing the split avoided the whole issue instead of chasing a second linker flag for a second printf family.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="incident">
+      <div class="incident-num">9</div>
+      <div class="incident-card">
+        <div class="incident-head">
+          <h3 class="incident-title">A CRITICAL alarm that wasn't a bug</h3>
+          <div class="incident-meta"><span class="sev info">Verified working</span></div>
+        </div>
+        <div class="incident-body">
+          <div class="field"><span class="field-label">Observation</span>
+            <p>Supply voltage read a steady 3.3&thinsp;V &mdash; well under the 4.2&thinsp;V brownout floor &mdash; confirmed across a full backend restart, so it wasn't stale state.</p>
+          </div>
+          <div class="field"><span class="field-label">Likely cause</span>
+            <p>The board was almost certainly running on the ST-LINK's current-limited USB power alone during a flashing session, not its dedicated 5&thinsp;V supply &mdash; not enough headroom for two servos and sensors together.</p>
+          </div>
+          <div class="why"><span class="field-label">Why this matters</span>
+            <p>This is the alarm system doing exactly its job on real hardware for the first time &mdash; catching a genuine brownout, not raising a false one.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="incident">
+      <div class="incident-num">10</div>
+      <div class="incident-card">
+        <div class="incident-head">
+          <h3 class="incident-title">The watchdog that couldn't restart itself</h3>
+          <div class="incident-meta"><span class="sev mid">Infrastructure</span></div>
+        </div>
+        <div class="incident-body">
+          <div class="field"><span class="field-label">Problem</span>
+            <p><span class="mono">web_video_server</span> (the camera stream) is known to hang without crashing, so a watchdog polls a real snapshot every 15s and restarts the whole pipeline after three misses. It correctly detected the hang &mdash; then died itself instead of recovering.</p>
+          </div>
+          <pre class="evidence">[watchdog] snapshot check failed (3/3)
+[watchdog] restarting the whole pipeline...
+run_digital_twin.sh: line 113: <span class="r">exec: run_digital_twin.sh: not found</span></pre>
+          <div class="field"><span class="field-label">Root cause</span>
+            <p>Invoked as <span class="mono">bash run_digital_twin.sh</span> (no <span class="mono">./</span> prefix), <span class="mono">$0</span> holds the bare filename &mdash; no slash in it. <span class="mono">exec "$0"</span> hands that straight to <span class="mono">execve()</span>, which needs either a slash in the path or a <span class="mono">$PATH</span> hit. Neither was true.</p>
+          </div>
+          <div class="field"><span class="field-label">Fix</span>
+            <p>Changed the restart to <span class="mono">exec bash "$0" "$@"</span> &mdash; routes through <span class="mono">bash</span>, which reads <span class="mono">$0</span> as a script file by path, no PATH lookup involved.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="incident">
+      <div class="incident-num">11</div>
+      <div class="incident-card">
+        <div class="incident-head">
+          <h3 class="incident-title">Bigger swing for the presentation</h3>
+          <div class="incident-meta"><span class="sev info">Polish</span></div>
+        </div>
+        <div class="incident-body">
+          <div class="field"><span class="field-label">Ask</span>
+            <p>The arm's swing should read clearly on camera during the live demo.</p>
+          </div>
+          <div class="field"><span class="field-label">Finding</span>
+            <p>The real servo's full 0&ndash;180&deg; sweep already mapped 1:1 onto the URDF's full &plusmn;90&deg; joint limit &mdash; there was no unused range to exploit without widening the model itself.</p>
+          </div>
+          <div class="field"><span class="field-label">Fix</span>
+            <p>Widened <span class="mono">joint_1</span>/<span class="mono">joint_2</span> to &plusmn;120&deg; in the URDF and added a matching <span class="mono">angle_scale_factor</span> (4/3&times;) in <span class="mono">arm_state_bridge.py</span>, rebuilt the ROS2 packages, and confirmed the wider arc live before presenting &mdash; a single parameter to revert either side if needed.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<section id="status">
+  <div class="section-head">
+    <span class="section-num">04 &mdash; Status</span>
+    <h2>What's live, what's still open</h2>
+  </div>
+
+  <div class="results-wrap">
+  <table class="results">
+    <thead><tr><th>Channel</th><th>State</th><th>Note</th></tr></thead>
+    <tbody>
+      <tr><td>Current (ACS712)</td><td class="status"><span class="dot ok"></span>live</td><td>real, every report</td></tr>
+      <tr><td>Voltage (divider)</td><td class="status"><span class="dot ok"></span>live</td><td>real, every report</td></tr>
+      <tr><td>Servo base / pitch</td><td class="status"><span class="dot ok"></span>live</td><td>commanded angle, open-loop</td></tr>
+      <tr><td>Accel X/Y/Z (raw)</td><td class="status"><span class="dot ok"></span>live</td><td>instantaneous, every report</td></tr>
+      <tr><td>Vibration RMS/peak/crest</td><td class="status"><span class="dot partial"></span>partial</td><td>real, but ~1&thinsp;Hz &mdash; flagged low-confidence</td></tr>
+      <tr><td>Surface temp (DS18B20)</td><td class="status">not wired</td><td>honest null, not fabricated</td></tr>
+      <tr><td>Acoustic level (MAX9814)</td><td class="status">not wired</td><td>honest null, not fabricated</td></tr>
+      <tr><td>Gripper servo</td><td class="status">not wired</td><td>3rd servo, phase 2</td></tr>
+      <tr><td>Gazebo digital twin</td><td class="status"><span class="dot ok"></span>live</td><td>mirrors real commanded angles</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="lesson">
+  <div class="section-head">
+    <span class="section-num">05 &mdash; Standing rule</span>
+    <h2>Never publish a value that wasn't measured</h2>
+  </div>
+  <div class="callout">
+    <span class="field-label">Carried through every layer</span>
+    <p>The gripper, the temperature sensor, the acoustic sensor, and the fast vibration window all don't exist on this rig yet &mdash; and every one of them reports an honest <span class="mono">null</span> instead of a plausible-looking guess, all the way from the STM32's own halt-on-missing-sensor design to the gateway's field-by-field mapping to the backend's coerce-or-null trust boundary. A dashboard that shows nothing for a sensor that isn't there is more trustworthy than one that quietly shows a number for it &mdash; and easier to finish correctly later.</p>
+  </div>
+</section>
+
+<footer>
+  <span>Arm rig digital twin &middot; predictive maintenance platform</span>
+  <span>field log &middot; 11 incidents resolved</span>
+</footer>
+
+</div>

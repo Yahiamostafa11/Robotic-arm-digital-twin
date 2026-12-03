@@ -1,0 +1,78 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="arduinobot">
+
+    <!-- ========================================================================
+         [YAHIA] Simulated camera for the dashboard's "live simulation" panel.
+
+         No physical camera exists or is needed - this is a Gazebo-only sensor,
+         a config addition to the sim, not a hardware purchase. See
+         ARM_INTEGRATION.md section 8 for the full plan (this sensor's image
+         topic gets bridged to ROS2 with ros_gz_bridge, then served over plain
+         HTTP as MJPEG with web_video_server, then embedded as a plain <img> in
+         the React dashboard).
+
+         Self-contained on purpose - no dependency on the main urdf.xacro's
+         later-defined PI property or default_inertial macro, matching the
+         other two includes above it (arduinobot_gazebo.xacro,
+         arduinobot_ros2_control.xacro), both of which are also standalone.
+
+         Fixed to base_link, not to the world, so it always frames the arm
+         regardless of where the robot is spawned. Origin is a starting guess
+         (behind and above the base, tilted down) - tune xyz/rpy once you can
+         see the actual framing in Gazebo.
+         ======================================================================== -->
+
+    <link name="camera_link">
+        <inertial>
+            <origin xyz="0 0 0" rpy="0 0 0"/>
+            <mass value="0.05"/>
+            <inertia ixx="0.0001" ixy="0.0" ixz="0.0" iyy="0.0001" iyz="0.0" izz="0.0001"/>
+        </inertial>
+        <visual>
+            <geometry><box size="0.03 0.03 0.03"/></geometry>
+        </visual>
+        <collision>
+            <geometry><box size="0.03 0.03 0.03"/></geometry>
+        </collision>
+    </link>
+
+    <joint name="camera_joint" type="fixed">
+        <parent link="base_link"/>
+        <child link="camera_link"/>
+        <!-- Tuned against a real rendered snapshot (2026-09-15): the first
+             guess (1.2m back, 1.0m up) filled the whole frame with the arm.
+             Pulled back to 2.6m and raised to 2.0m, slightly more downward
+             tilt, to frame the full arm with headroom. -->
+        <origin xyz="-2.6 0 2.0" rpy="0 0.45 0"/>
+    </joint>
+
+    <gazebo reference="camera_link">
+        <sensor type="camera" name="arm_monitor_camera">
+            <update_rate>15</update_rate>
+            <camera>
+                <horizontal_fov>1.2</horizontal_fov>
+                <image>
+                    <width>960</width>
+                    <height>540</height>
+                    <format>R8G8B8</format>
+                </image>
+                <clip>
+                    <near>0.05</near>
+                    <far>15</far>
+                </clip>
+            </camera>
+            <!-- [CONFIRM] The topic Gazebo actually publishes this sensor on
+                 depends on your Gazebo Sim version - some versions honour this
+                 <topic> override verbatim, others prefix it with the model/
+                 link/sensor path (e.g. /world/.../model/arduinobot/link/
+                 camera_link/sensor/arm_monitor_camera/image). Run
+                 `gz topic -l | grep camera` while the sim is running and
+                 update the ros_gz_bridge argument in gazebo.launch.py to match
+                 whatever actually appears. -->
+            <topic>arm_camera/image_raw</topic>
+            <always_on>true</always_on>
+            <visualize>true</visualize>
+        </sensor>
+    </gazebo>
+
+</robot>

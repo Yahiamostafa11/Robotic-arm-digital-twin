@@ -1,0 +1,87 @@
+<?xml version="1.0" ?>
+<!--
+  [YAHIA] Copy of gz-sim's stock empty.sdf plus the Sensors system plugin.
+
+  Root cause this fixes: the arm's simulated camera (arduinobot_camera.xacro)
+  never published a single frame when launched into the bare `empty.sdf`
+  world, with no error anywhere in the logs - not a GPU/rendering-driver
+  problem. gz-sim's built-in empty.sdf loads Physics, UserCommands,
+  SceneBroadcaster and Contact, but NOT gz-sim-sensors-system - and without
+  that system loaded at the world level, no spawned model's <sensor> tags
+  are ever processed, camera included. See ARM_INTEGRATION.md section 8.
+-->
+<sdf version="1.6">
+  <world name="arm_world">
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+    <plugin
+      filename="gz-sim-physics-system"
+      name="gz::sim::systems::Physics">
+    </plugin>
+    <plugin
+      filename="gz-sim-user-commands-system"
+      name="gz::sim::systems::UserCommands">
+    </plugin>
+    <plugin
+      filename="gz-sim-scene-broadcaster-system"
+      name="gz::sim::systems::SceneBroadcaster">
+    </plugin>
+    <plugin
+      filename="gz-sim-contact-system"
+      name="gz::sim::systems::Contact">
+    </plugin>
+    <!-- [YAHIA] The one addition versus stock empty.sdf. Ogre2 is Gazebo's
+         current-generation renderer; LIBGL_ALWAYS_SOFTWARE=1 (set in
+         gazebo.launch.py) makes it use Mesa's software rasterizer rather
+         than needing working GPU passthrough. -->
+    <plugin
+      filename="gz-sim-sensors-system"
+      name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>100 100</size>
+            </plane>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>100 100</size>
+            </plane>
+          </geometry>
+          <material>
+            <ambient>0.8 0.8 0.8 1</ambient>
+            <diffuse>0.8 0.8 0.8 1</diffuse>
+            <specular>0.8 0.8 0.8 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+  </world>
+</sdf>

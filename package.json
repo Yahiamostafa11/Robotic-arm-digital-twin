@@ -1,0 +1,48 @@
+{
+  "name": "iot_predictive_maintenance",
+  "version": "2.0.0",
+  "description": "Industrial predictive maintenance - ESP32-S3 edge node, MQTT ingest, MySQL time series, live SSE dashboard, generative AI diagnosis",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "broker": "node tools/broker.js",
+    "sim": "node esp32_firmware/src/simulator.js",
+    "sim:unbalance": "node esp32_firmware/src/simulator.js --mode=unbalance",
+    "sim:bearing": "node esp32_firmware/src/simulator.js --mode=bearing",
+    "sim:degrading": "node esp32_firmware/src/simulator.js --mode=degrading",
+    "dashboard:install": "npm --prefix dashboard install",
+    "dashboard:dev": "npm --prefix dashboard run dev",
+    "dashboard:build": "npm --prefix dashboard run build",
+    "setup": "npm install && npm run dashboard:install && npm run dashboard:build",
+    "test": "node --test",
+    "sim:demo": "node esp32_firmware/src/simulator.js --scenario=demo",
+    "sim:misalignment": "node esp32_firmware/src/simulator.js --mode=misalignment",
+    "sim:looseness": "node esp32_firmware/src/simulator.js --mode=looseness",
+    "sim:resonance": "node esp32_firmware/src/simulator.js --mode=resonance",
+    "sim:sensorfault": "node esp32_firmware/src/simulator.js --mode=sensor_loose",
+    "sim:arm": "node esp32_firmware/src/arm_simulator.js"
+  },
+  "keywords": [
+    "iot",
+    "predictive-maintenance",
+    "mqtt",
+    "esp32",
+    "vibration",
+    "sse"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@google/generative-ai": "^0.24.1",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "groq-sdk": "^1.6.0",
+    "mqtt": "^5.15.2",
+    "mysql2": "^3.24.2"
+  },
+  "devDependencies": {
+    "aedes": "^0.51.3"
+  }
+}
